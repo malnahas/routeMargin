@@ -114,4 +114,21 @@ async function saveSettings() {
 
     <div style="margin-top: 1rem;">
       <label>Default Truck MPG:</label><br>
-      <input v-model.number="mpg" type="number" min="0.1" step="0.1" style="padding
+      <input v-model.number="mpg" type="number" min="0.1" step="0.1" style="padding:4px; margin-bottom:1rem;" /><br>
+
+      <label>Default Regional Fuel Price ($/gal):</label><br>
+      <input v-model.number="fuelPrice" type="number" min="0" step="0.01" style="padding:4px; margin-bottom:1rem;" /><br>
+
+      <label>Standard Dispatch Fee (%):</label><br>
+      <input v-model.number="dispatchFee" type="number" min="0" max="100" step="0.5" style="padding:4px; margin-bottom:1rem;" /><br>
+
+      <button
+        @click="saveSettings"
+        :disabled="isSaving"
+        style="padding: 8px 16px; background-color: #10b981; color: white; border: none; border-radius: 4px; cursor: pointer;"
+      >
+        {{ isSaving ? 'Saving...' : 'Save Settings' }}
+      </button>
+    </div>
+  </div>
+</template>
