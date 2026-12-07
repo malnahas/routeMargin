@@ -1,6 +1,8 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 
+const API_URL = 'https://routemargin-api.kemo-expense-splitter-4316.workers.dev'
+
 const origin = ref('Rio Rico, AZ')
 const destination = ref('Lavonia, GA')
 const loadedMiles = ref(1800)
@@ -12,8 +14,22 @@ const dispatchRate = ref(10)
 
 const errorMessage = ref('')
 const saveMessage = ref('')
+const isSaving = ref(false)
 
-onMounted(() => {
+onMounted(async () => {
+  try {
+    const res = await fetch(`${API_URL}/api/settings`)
+    if (res.ok) {
+      const data = await res.json()
+      if (Number(data.mpg) > 0) mpg.value = Number(data.mpg)
+      if (Number(data.fuel_price) >= 0) fuelPrice.value = Number(data.fuel_price)
+      if (Number(data.dispatch_fee) >= 0) dispatchRate.value = Number(data.dispatch_fee)
+      return
+    }
+  } catch {
+    // Fall back to localStorage if API request fails
+  }
+
   const savedSettings = localStorage.getItem('routemargin_settings')
   if (savedSettings) {
     try {
@@ -61,16 +77,16 @@ const bannerStatus = computed(() => {
   return { text: '🔴 Unfavorable / Financial Loss', color: '#fee2e2', textColor: '#991b1b', icon: '🔴' }
 })
 
-function saveLoadOffer() {
+async function saveLoadOffer() {
   saveMessage.value = ''
   if (validationError.value) {
     errorMessage.value = validationError.value
     return
   }
   errorMessage.value = ''
+  isSaving.value = true
 
   const newLoad = {
-    id: Date.now(),
     route: `${origin.value.trim()} ➔ ${destination.value.trim()}`,
     totalMiles: totalMiles.value,
     grossPay: Number(offeredPay.value),
@@ -82,11 +98,31 @@ function saveLoadOffer() {
     savedAt: new Date().toLocaleDateString()
   }
 
-  const existing = JSON.parse(localStorage.getItem('routemargin_loads') || '[]')
-  existing.unshift(newLoad)
-  localStorage.setItem('routemargin_loads', JSON.stringify(existing))
+  try {
+    const res = await fetch(`${API_URL}/api/loads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newLoad)
+    })
 
-  saveMessage.value = '✅ Load offer saved! View it in the History tab.'
+    if (!res.ok) {
+      throw new Error('Failed to save load to database')
+    }
+
+    const savedRecord = await res.json()
+    const existing = JSON.parse(localStorage.getItem('routemargin_loads') || '[]')
+    existing.unshift({ ...newLoad, id: savedRecord.id ?? Date.now() })
+    localStorage.setItem('routemargin_loads', JSON.stringify(existing))
+
+    saveMessage.value = '✅ Load offer saved to database! View it in the History tab.'
+  } catch {
+    const existing = JSON.parse(localStorage.getItem('routemargin_loads') || '[]')
+    existing.unshift({ ...newLoad, id: Date.now() })
+    localStorage.setItem('routemargin_loads', JSON.stringify(existing))
+    saveMessage.value = '⚠️ Saved locally (offline fallback). Check API connection for D1 sync.'
+  } finally {
+    isSaving.value = false
+  }
 }
 </script>
 
@@ -127,8 +163,8 @@ function saveLoadOffer() {
         <hr>
         <p style="font-size: 1.2rem;"><strong>Net Profit:</strong> ${{ netProfit.toFixed(2) }}</p>
         <p><strong>True Pay Per Mile:</strong> ${{ payPerMile.toFixed(2) }}/mi</p>
-        <button @click="saveLoadOffer" style="width: 100%; padding: 10px; margin-top: 1rem; background-color: #2563eb; color: white; border: none; border-radius: 4px; cursor: pointer;">
-          Save Load Offer
+        <button @click="saveLoadOffer" :disabled="isSaving" style="width: 100%; padding: 10px; margin-top: 1rem; background-color: #2563eb; color: white; border: none; border-radius: 4px; cursor: pointer;">
+          {{ isSaving ? 'Saving...' : 'Save Load Offer' }}
         </button>
       </div>
     </div>

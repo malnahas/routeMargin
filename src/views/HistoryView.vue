@@ -1,28 +1,91 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 
+const API_URL = 'https://routemargin-api.kemo-expense-splitter-4316.workers.dev'
+
 const savedLoads = ref([])
+const isLoading = ref(false)
+const statusNotice = ref('')
+
+function normalizeLoad(row) {
+  return {
+    id: row.id,
+    route: row.route ?? '',
+    totalMiles: Number(row.total_miles ?? row.totalMiles ?? 0),
+    grossPay: Number(row.gross_pay ?? row.grossPay ?? 0),
+    fuelCost: Number(row.fuel_cost ?? row.fuelCost ?? 0),
+    dispatchFee: Number(row.dispatch_fee ?? row.dispatchFee ?? 0),
+    netProfit: Number(row.net_profit ?? row.netProfit ?? 0),
+    payPerMile: Number(row.pay_per_mile ?? row.payPerMile ?? 0),
+    statusIcon: row.status_icon ?? row.statusIcon ?? '🟡',
+    savedAt: row.saved_at ?? row.savedAt ?? ''
+  }
+}
 
 onMounted(() => {
   loadHistory()
 })
 
-function loadHistory() {
+async function loadHistory() {
+  isLoading.value = true
+  statusNotice.value = ''
+
   try {
-    savedLoads.value = JSON.parse(localStorage.getItem('routemargin_loads') || '[]')
+    const res = await fetch(`${API_URL}/api/loads`)
+    if (!res.ok) {
+      throw new Error('Failed to fetch loads from API')
+    }
+    const rows = await res.json()
+    const normalized = Array.isArray(rows) ? rows.map(normalizeLoad) : []
+    savedLoads.value = normalized
+    localStorage.setItem('routemargin_loads', JSON.stringify(normalized))
   } catch {
-    savedLoads.value = []
+    try {
+      const localRows = JSON.parse(localStorage.getItem('routemargin_loads') || '[]')
+      savedLoads.value = Array.isArray(localRows) ? localRows.map(normalizeLoad) : []
+      statusNotice.value = 'Showing cached loads from local storage.'
+    } catch {
+      savedLoads.value = []
+    }
+  } finally {
+    isLoading.value = false
   }
 }
 
-function deleteLoad(id) {
+async function deleteLoad(id) {
+  statusNotice.value = ''
+  const previous = [...savedLoads.value]
   savedLoads.value = savedLoads.value.filter(load => load.id !== id)
   localStorage.setItem('routemargin_loads', JSON.stringify(savedLoads.value))
+
+  try {
+    const res = await fetch(`${API_URL}/api/loads/${id}`, { method: 'DELETE' })
+    if (!res.ok) {
+      throw new Error('Failed to delete load in D1')
+    }
+  } catch {
+    savedLoads.value = previous
+    localStorage.setItem('routemargin_loads', JSON.stringify(previous))
+    statusNotice.value = 'Could not delete from database. Please try again.'
+  }
 }
 
-function clearAllHistory() {
+async function clearAllHistory() {
+  statusNotice.value = ''
+  const previous = [...savedLoads.value]
   savedLoads.value = []
   localStorage.removeItem('routemargin_loads')
+
+  try {
+    const res = await fetch(`${API_URL}/api/loads`, { method: 'DELETE' })
+    if (!res.ok) {
+      throw new Error('Failed to clear loads in D1')
+    }
+  } catch {
+    savedLoads.value = previous
+    localStorage.setItem('routemargin_loads', JSON.stringify(previous))
+    statusNotice.value = 'Could not clear database loads. Please try again.'
+  }
 }
 </script>
 
@@ -39,7 +102,15 @@ function clearAllHistory() {
       </button>
     </div>
 
-    <p v-if="savedLoads.length === 0" style="color: #666; margin-top: 1rem;">
+    <p v-if="statusNotice" style="color: #92400e; background-color: #fef3c7; padding: 0.5rem 0.75rem; border-radius: 4px; margin-top: 0.75rem;">
+      {{ statusNotice }}
+    </p>
+
+    <p v-if="isLoading" style="color: #555; margin-top: 1rem;">
+      Loading saved loads...
+    </p>
+
+    <p v-else-if="savedLoads.length === 0" style="color: #666; margin-top: 1rem;">
       No saved load offers yet. Go to the Dashboard, calculate a route, and click <strong>Save Load Offer</strong>.
     </p>
 
