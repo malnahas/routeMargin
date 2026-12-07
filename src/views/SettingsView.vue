@@ -1,14 +1,45 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 
+const API_URL =
+  import.meta.env.VITE_API_URL ||
+  'https://routemargin-api.kemo-expense-splitter-4316.workers.dev'
+
 const mpg = ref(10.0)
 const fuelPrice = ref(4.25)
 const dispatchFee = ref(10)
 
 const errorMessage = ref('')
 const savedMessage = ref('')
+const isSaving = ref(false)
 
-onMounted(() => {
+onMounted(async () => {
+  try {
+    const res = await fetch(`${API_URL}/api/settings`)
+    if (res.ok) {
+      const data = await res.json()
+      const apiMpg = Number(data.mpg)
+      const apiFuelPrice = Number(data.fuel_price ?? data.fuelPrice)
+      const apiDispatchFee = Number(data.dispatch_fee ?? data.dispatchFee)
+
+      if (apiMpg > 0) mpg.value = apiMpg
+      if (apiFuelPrice >= 0) fuelPrice.value = apiFuelPrice
+      if (apiDispatchFee >= 0) dispatchFee.value = apiDispatchFee
+
+      localStorage.setItem(
+        'routemargin_settings',
+        JSON.stringify({
+          mpg: mpg.value,
+          fuelPrice: fuelPrice.value,
+          dispatchFee: dispatchFee.value
+        })
+      )
+      return
+    }
+  } catch {
+    // Fall back to localStorage if the API is unreachable
+  }
+
   const savedSettings = localStorage.getItem('routemargin_settings')
   if (savedSettings) {
     try {
@@ -22,7 +53,7 @@ onMounted(() => {
   }
 })
 
-function saveSettings() {
+async function saveSettings() {
   savedMessage.value = ''
   if (Number(mpg.value) <= 0) {
     errorMessage.value = 'Default Truck MPG must be greater than 0.'
@@ -38,15 +69,34 @@ function saveSettings() {
   }
 
   errorMessage.value = ''
-  localStorage.setItem(
-    'routemargin_settings',
-    JSON.stringify({
-      mpg: Number(mpg.value),
-      fuelPrice: Number(fuelPrice.value),
-      dispatchFee: Number(dispatchFee.value)
+  isSaving.value = true
+
+  const payload = {
+    mpg: Number(mpg.value),
+    fuelPrice: Number(fuelPrice.value),
+    dispatchFee: Number(dispatchFee.value)
+  }
+
+  try {
+    const res = await fetch(`${API_URL}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
     })
-  )
-  savedMessage.value = '✅ Default settings saved! They will auto-fill the Dashboard calculator.'
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`)
+    }
+
+    localStorage.setItem('routemargin_settings', JSON.stringify(payload))
+    savedMessage.value =
+      '✅ Default settings saved to database! They will auto-fill the Dashboard calculator.'
+  } catch (err) {
+    errorMessage.value = `Failed to save to API (${err.message}). Saved locally as backup.`
+    localStorage.setItem('routemargin_settings', JSON.stringify(payload))
+  } finally {
+    isSaving.value = false
+  }
 }
 </script>
 
@@ -64,17 +114,4 @@ function saveSettings() {
 
     <div style="margin-top: 1rem;">
       <label>Default Truck MPG:</label><br>
-      <input v-model.number="mpg" type="number" min="0.1" step="0.1" style="padding:4px; margin-bottom:1rem;" /><br>
-
-      <label>Default Regional Fuel Price ($/gal):</label><br>
-      <input v-model.number="fuelPrice" type="number" min="0" step="0.01" style="padding:4px; margin-bottom:1rem;" /><br>
-
-      <label>Standard Dispatch Fee (%):</label><br>
-      <input v-model.number="dispatchFee" type="number" min="0" max="100" step="0.5" style="padding:4px; margin-bottom:1rem;" /><br>
-
-      <button @click="saveSettings" style="padding: 8px 16px; background-color: #10b981; color: white; border: none; border-radius: 4px; cursor: pointer;">
-        Save Settings
-      </button>
-    </div>
-  </div>
-</template>
+      <input v-model.number="mpg" type="number" min="0.1" step="0.1" style="padding
